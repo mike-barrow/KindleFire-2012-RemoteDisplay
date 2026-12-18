@@ -1,0 +1,12 @@
+*.jks
+*.keystore
+*.idsig
+*.pem
+*.key
+Pebble-*.apk
+__pycache__/
+*.txt
+*.log
+*.csv
+*.bundle
+.env

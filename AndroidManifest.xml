@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.pebble.display" android:versionCode="5" android:versionName="1.4">
+  <uses-sdk android:minSdkVersion="15" android:targetSdkVersion="15"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.DISABLE_KEYGUARD"/>
+  <application android:label="Pebble Display" android:allowBackup="false" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+    <activity android:name=".Viewer" android:screenOrientation="landscape" android:exported="true" android:excludeFromRecents="true"/>
+  </application>
+</manifest>
