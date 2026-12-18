@@ -1,7 +1,10 @@
 """Common USB transport and optional private Xvfb browser session."""
 import io, os, re, secrets, socket, struct, subprocess as sp, sys, tempfile, time
 from pathlib import Path
-from PIL import ImageGrab, ImageChops
+from PIL import ImageGrab
+
+DEFAULT_FPS = 30
+DEFAULT_QUALITY = 85
 
 def adb(*args, timeout=10):
     return sp.check_output(['adb','-d',*args], text=True, timeout=timeout, stderr=sp.STDOUT).strip()
@@ -18,15 +21,55 @@ def action(message):
             return ['mousemove',str(x),str(y),'click','1']
     raise ValueError('Invalid viewer response or disconnected cable')
 
-def packet(frame,last):
+def packet(frame,last,quality=DEFAULT_QUALITY):
     if frame.size != (1024,600):
         raise ValueError('Unexpected screen size')
-    if last is not None and not ImageChops.difference(frame,last).getbbox():
+    if last is not None and frame.tobytes() == last.tobytes():
         return bytes(4)
-    output=io.BytesIO()
-    frame.save(output,'JPEG',quality=91,subsampling=0)
-    data=output.getvalue()
-    return struct.pack('!I',len(data))+data
+    # The installed viewer accepts at most one MiB per JPEG.
+    while True:
+        output=io.BytesIO()
+        frame.save(output,'JPEG',quality=quality,subsampling=0)
+        data=output.getvalue()
+        if len(data)<=1024*1024:
+            return struct.pack('!I',len(data))+data
+        if quality<=50:
+            raise ValueError('Frame exceeds viewer buffer')
+        quality-=10
+
+
+def delay(fps,elapsed,idle):
+    # Count capture, input, USB and decode time toward the frame budget.
+    rate=min(fps,8) if idle else fps
+    return max(0.0,1.0/rate-elapsed)
+
+
+class Rates:
+    def __init__(self):
+        self.start=time.monotonic()
+        self.total=self.changed=self.octets=0
+        self.capture=self.encode=self.roundtrip=0.0
+
+    def sample(self,begin,captured,encoded,acked,size):
+        self.total+=1
+        if size>4:
+            self.changed+=1
+            self.octets+=size
+            self.capture+=captured-begin
+            self.encode+=encoded-captured
+            self.roundtrip+=acked-encoded
+        seconds=acked-self.start
+        if seconds>=5:
+            report=(f'{self.changed/seconds:.1f} changed fps | {self.total/seconds:.1f} polls/s'
+                    f' | {self.octets/seconds/1e6:.2f} MB/s')
+            if self.changed:
+                ms=1000/self.changed
+                report+=(f' | capture+scale {ms*self.capture:.1f} ms'
+                         f' | JPEG {ms*self.encode:.1f} ms'
+                         f' | USB+decode+reply {ms*self.roundtrip:.1f} ms')
+            print(report)
+            self.__init__()
+
 
 def prepare_viewer():
     base=Path(__file__).resolve().parent
@@ -52,11 +95,25 @@ def stream(conn,browser,mode="normal",source=None):
                       "active", "120", "--wait"])
         menu_allowed = mode == "overlay"
         last=None
+        fps=getattr(source,'fps',DEFAULT_FPS)
+        quality=getattr(source,'quality',DEFAULT_QUALITY)
+        stats=Rates() if getattr(source,'stats',False) else None
+        changed_at=time.monotonic()
+        print(f'Target {fps} fps, JPEG quality {quality}. Idle polling up to 8 Hz.')
         while browser is None or browser.poll() is None:
-            frame=source.capture() if source is not None else ImageGrab.grab(xdisplay=os.environ['DISPLAY']).convert('RGB')
-            conn.sendall(packet(frame,last))
+            begin=time.monotonic()
+            frame=source.capture() if source is not None else ImageGrab.grab(xdisplay=os.environ['DISPLAY'])
+            captured=time.monotonic()
+            payload=packet(frame,last,quality)
+            encoded=time.monotonic()
+            conn.sendall(payload)
             last=frame
             reply=replies.readline(32)
+            acked=time.monotonic()
+            if stats:
+                stats.sample(begin,captured,encoded,acked,len(payload))
+            if len(payload)>4 or reply!=b'ok\n':
+                changed_at=acked
             if reply == b'slide-lock\n':
                 if menu_allowed:
                     menu_allowed=False
@@ -72,7 +129,9 @@ def stream(conn,browser,mode="normal",source=None):
                 if args:
                     menu_allowed=False
                     sp.run(['xdotool',*args],check=True)
-            time.sleep(.16)
+            pause=delay(fps,time.monotonic()-begin,acked-changed_at>1)
+            if pause:
+                time.sleep(pause)
 
 def connect(browser,mode="normal",source=None):
     if adb('shell','getprop','ro.product.model')!='KFOT':

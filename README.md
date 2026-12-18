@@ -29,6 +29,17 @@ If the Kindle is plugged into the OptiPlex, open a terminal inside its X2Go desk
 
 With `--touch`, taps move the real desktop pointer and click. Vertical swipes scroll at the centre of the shared area. There is no keyboard forwarding. Leave touch off for unattended display. A viewer can see everything in the selected rectangle, including notifications. Stop with Ctrl+C. This leaves your X session running. A disconnected viewer retries on USB until stopped. This is mirroring, not an extra workspace. Native Wayland is unsupported.
 
+### Frame rate and USB throughput
+
+Both modes target 30 frames per second during motion. After one second without changes or input, the host polls at up to 8 Hz and sends no duplicate JPEGs. There is only one frame in transit at a time. Actual speed depends on capture, compression, transfer and decoding.
+
+```bash
+./share.sh --show-locked --touch --stats
+./share.sh --show-locked --touch --fps 30 --quality 75 --stats
+```
+
+Scroll continuously for at least ten seconds to measure. Every five seconds, stats show changed JPEG frames acknowledged per second, capture polls per second, encoded throughput and mean timings for changed frames. The last interval includes USB, Kindle decoding and reply time, not screen refresh. Use lower quality to reduce data or higher quality for text (default 85, previous 91). Use --fps to cap CPU load and tablet power draw. Higher motion rates may drain the battery faster.
+
 ## Optional headless browser
 
 Run `./install.sh --browser` to include Xvfb, Openbox and the QR test dependencies. On the OptiPlex run

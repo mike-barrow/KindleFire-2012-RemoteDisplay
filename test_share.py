@@ -58,3 +58,30 @@ class MirrorTests(TestCase):
                     self.assertEqual(run.call_args_list[1].args[0][1:4],['mousemove','712','400'])
                 else:
                     run.assert_not_called()
+
+
+class RateTests(TestCase):
+    def test_budget(self):
+        self.assertEqual(display.DEFAULT_FPS,30)
+        self.assertAlmostEqual(display.delay(30,.01,False),1/30-.01)
+        self.assertEqual(display.delay(30,.040,False),0)
+        self.assertAlmostEqual(display.delay(30,.01,True),.115)
+        self.assertAlmostEqual(display.delay(5,.01,True),.19)
+
+    def test_rates(self):
+        with patch('display.time.monotonic',return_value=0), patch('builtins.print') as p:
+            rates=display.Rates()
+            for n in range(150):
+                t=n/30
+                rates.sample(t,t+.009,t+.012,t+1/30,100000)
+            report=p.call_args.args[0]
+            self.assertIn('30.0 changed fps',report)
+            self.assertIn('3.00 MB/s',report)
+
+    def test_packet_limit(self):
+        import random
+        pixels=random.Random(1).randbytes(1024*600*3)
+        frame=Image.frombytes('RGB',(1024,600),pixels)
+        payload=display.packet(frame,None,95)
+        self.assertLessEqual(len(payload)-4,1024*1024)
+        self.assertEqual(display.packet(frame,frame),bytes(4))

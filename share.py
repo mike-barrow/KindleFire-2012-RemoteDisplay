@@ -148,7 +148,7 @@ class Pointer:
 
 def render(image, area, cursor=None):
     fit=area.fit()
-    part=image.crop(area.box())
+    part=image if area.box()==(0,0,*image.size) else image.crop(area.box())
     if part.size!=(fit.w,fit.h):
         method=getattr(Image,'Resampling',Image).BILINEAR
         part=part.resize((fit.w,fit.h),method)
@@ -165,7 +165,8 @@ def render(image, area, cursor=None):
 
 def grab():
     try:
-        return ImageGrab.grab(xdisplay=os.environ['DISPLAY']).convert('RGB')
+        frame=ImageGrab.grab(xdisplay=os.environ['DISPLAY'])
+        return frame if frame.mode=='RGB' else frame.convert('RGB')
     except OSError as exc:
         raise SystemExit(f"Cannot capture X display {os.environ['DISPLAY']} ({exc}). Run in a terminal inside the X11 session as its owner.")
 
@@ -196,7 +197,12 @@ def main():
     parser.add_argument('--show-locked',action='store_true',help='dismiss a swipe-only lock as the display connects')
     parser.add_argument('--no-cursor',action='store_true',help='hide the pointer marker')
     parser.add_argument('--check',action='store_true',help='test in memory without USB or sharing')
+    parser.add_argument('--fps',type=int,default=display.DEFAULT_FPS,help='maximum updates per second (1–60, default %(default)s)')
+    parser.add_argument('--quality',type=int,default=display.DEFAULT_QUALITY,help='JPEG quality (40–95, default %(default)s)')
+    parser.add_argument('--stats',action='store_true',help='print five-second USB and processing statistics')
     args=parser.parse_args()
+    if not 1<=args.fps<=60 or not 40<=args.quality<=95:
+        parser.error('Use --fps 1–60 and --quality 40–95.')
     if args.display:
         os.environ['DISPLAY']=args.display
     if not os.environ.get('DISPLAY'):
@@ -224,6 +230,7 @@ def main():
     pointer=None if args.no_cursor else Pointer()
     try:
         source=Mirror(area,size,pointer,args.touch)
+        source.fps,source.quality,source.stats=args.fps,args.quality,args.stats
         source.capture()
         if args.check:
             print('Capture and scaling OK. Nothing sent.')
