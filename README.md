@@ -1,6 +1,12 @@
-# Pebble Display
+# Pebble Display · Kindle Fire 2012 USB touchscreen
 
-Use a 2012 Kindle Fire (KFOT) as a USB touchscreen for a Linux PC. Mirror an existing X11 desktop, share just a QR code, or run a dedicated browser on a headless machine. The browser profile and login state stay on the PC. The Kindle runs the included viewer on stock Fire OS 10.5.1.
+Turn a second-generation Kindle Fire into a USB touchscreen for Linux. Mirror a whole X11 desktop, a monitor or a selected area, or run a dedicated browser on a headless PC. For example, you can show a login QR code on the Kindle while the browser and its saved sessions stay on the PC.
+
+**Tested with** a 2012 Kindle Fire (KFOT, `otter2`) running stock Fire OS 10.5.1 (Android 4.0.3) and Ubuntu 26.04 with MATE on X11. You need a micro-USB data cable and ADB enabled on the tablet. No rooting, firmware replacement or Wi-Fi connection is required.
+
+**Compatibility** — Desktop sharing requires X11. X2Go sessions are supported by design but haven't been tested on the OptiPlex. Headless mode uses Xvfb with Chrome or Chromium. Other Fire models are unverified, and the launcher checks for KFOT. E-ink Kindles and native Wayland capture are unsupported.
+
+[Install on Ubuntu](#install-on-ubuntu) · [X2Go](#x2go) · [Headless browser](#headless-browser) · [Troubleshooting](#troubleshooting)
 
 ## Quick start on the ThinkPad
 
