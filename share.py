@@ -146,13 +146,19 @@ class Pointer:
         self.lib.XCloseDisplay(self.handle)
 
 
-def render(image, area, cursor=None):
+def render(image, area, cursor=None, fast=False):
     fit=area.fit()
+    target=TABLET
+    if fast:
+        # Same aspect ratio, so the existing viewer maps touches in logical coordinates.
+        target=(768,450)
+        w,h=max(1,round(fit.w*.75)),max(1,round(fit.h*.75))
+        fit=Area((768-w)//2,(450-h)//2,w,h)
     part=image if area.box()==(0,0,*image.size) else image.crop(area.box())
     if part.size!=(fit.w,fit.h):
         method=getattr(Image,'Resampling',Image).BILINEAR
         part=part.resize((fit.w,fit.h),method)
-    frame=Image.new('RGB',TABLET)
+    frame=Image.new('RGB',target)
     frame.paste(part,(fit.x,fit.y))
     if cursor:
         dx,dy=cursor[0]-area.x,cursor[1]-area.y
@@ -172,14 +178,15 @@ def grab():
 
 
 class Mirror:
-    def __init__(self,area,size,pointer,touch):
+    def __init__(self,area,size,pointer,touch,fast=False):
+        self.fast=fast
         self.area,self.size,self.pointer,self.touch=area,size,pointer,touch
 
     def capture(self):
         frame=grab()
         if frame.size!=self.size:
             raise SystemExit('Display size changed. Restart sharing to confirm the new area.')
-        return render(frame,self.area,self.pointer.position() if self.pointer else None)
+        return render(frame,self.area,self.pointer.position() if self.pointer else None,self.fast)
 
     def inputs(self,args):
         return self.area.touch(args) if self.touch else []
@@ -199,6 +206,8 @@ def main():
     parser.add_argument('--check',action='store_true',help='test in memory without USB or sharing')
     parser.add_argument('--fps',type=int,default=display.DEFAULT_FPS,help='maximum updates per second (1–60, default %(default)s)')
     parser.add_argument('--quality',type=int,default=display.DEFAULT_QUALITY,help='JPEG quality (40–95, default %(default)s)')
+    parser.add_argument('--fast',action='store_true',help='send 768x450 with reduced colour detail for faster decoding')
+    parser.add_argument('--pipeline',type=int,choices=(1,2),default=2,help='maximum outstanding frames (default 2, use 1 for comparison)')
     parser.add_argument('--stats',action='store_true',help='print five-second USB and processing statistics')
     args=parser.parse_args()
     if not 1<=args.fps<=60 or not 40<=args.quality<=95:
@@ -229,8 +238,9 @@ def main():
     print('Source',area,'•', 'touch enabled' if args.touch else 'view only')
     pointer=None if args.no_cursor else Pointer()
     try:
-        source=Mirror(area,size,pointer,args.touch)
+        source=Mirror(area,size,pointer,args.touch,args.fast)
         source.fps,source.quality,source.stats=args.fps,args.quality,args.stats
+        source.pipeline=args.pipeline
         source.capture()
         if args.check:
             print('Capture and scaling OK. Nothing sent.')

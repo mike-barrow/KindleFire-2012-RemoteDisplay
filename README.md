@@ -31,14 +31,15 @@ With `--touch`, taps move the real desktop pointer and click. Vertical swipes sc
 
 ### Frame rate and USB throughput
 
-Both modes target 30 frames per second during motion. After one second without changes or input, the host polls at up to 8 Hz and sends no duplicate JPEGs. There is only one frame in transit at a time. Actual speed depends on capture, compression, transfer and decoding.
+Both modes target 30 frames per second during motion. After one second without changes or input, the host polls at up to 8 Hz and sends no duplicate JPEGs. The host overlaps capture, transfer and decoding with at most two frames awaiting acknowledgement. Use --pipeline 1 for serial mode or if touch feels delayed. Actual speed depends on capture, compression, transfer and decoding.
 
 ```bash
 ./share.sh --show-locked --touch --stats
-./share.sh --show-locked --touch --fps 30 --quality 75 --stats
+./share.sh --show-locked --touch --fast --quality 75 --stats
+./share.sh --show-locked --touch --pipeline 1 --stats
 ```
 
-Scroll continuously for at least ten seconds to measure. Every five seconds, stats show changed JPEG frames acknowledged per second, capture polls per second, encoded throughput and mean timings for changed frames. The last interval includes USB, Kindle decoding and reply time, not screen refresh. Use lower quality to reduce data or higher quality for text (default 85, previous 91). Use --fps to cap CPU load and tablet power draw. Higher motion rates may drain the battery faster.
+Scroll continuously for at least ten seconds to measure. Every five seconds, stats show changed JPEG frames acknowledged per second, capture polls per second, encoded throughput and mean timings for changed frames. The last interval includes USB, possible queueing, Kindle decoding and reply time, not screen refresh. With two outstanding frames the intervals overlap. The --fast option scales the image to 768×450 and reduces colour detail, saving transfer and decode work at the cost of fine text clarity. Touch coordinates stay in the original logical space. Use lower quality to reduce data or higher quality for text (default 85, previous 91). Use --fps to cap CPU load and tablet power draw. Higher motion rates may drain the battery faster.
 
 ## Optional headless browser
 

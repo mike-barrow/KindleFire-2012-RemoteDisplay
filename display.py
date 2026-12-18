@@ -1,6 +1,8 @@
 """Common USB transport and optional private Xvfb browser session."""
 import io, os, re, secrets, socket, struct, subprocess as sp, sys, tempfile, time
 from pathlib import Path
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from PIL import ImageGrab
 
 DEFAULT_FPS = 30
@@ -22,14 +24,14 @@ def action(message):
     raise ValueError('Invalid viewer response or disconnected cable')
 
 def packet(frame,last,quality=DEFAULT_QUALITY):
-    if frame.size != (1024,600):
+    if frame.size not in ((1024,600),(768,450)):
         raise ValueError('Unexpected screen size')
     if last is not None and frame.tobytes() == last.tobytes():
         return bytes(4)
     # The installed viewer accepts at most one MiB per JPEG.
     while True:
         output=io.BytesIO()
-        frame.save(output,'JPEG',quality=quality,subsampling=0)
+        frame.save(output,'JPEG',quality=quality,subsampling=2 if frame.width==768 else 0)
         data=output.getvalue()
         if len(data)<=1024*1024:
             return struct.pack('!I',len(data))+data
@@ -66,7 +68,7 @@ class Rates:
                 ms=1000/self.changed
                 report+=(f' | capture+scale {ms*self.capture:.1f} ms'
                          f' | JPEG {ms*self.encode:.1f} ms'
-                         f' | USB+decode+reply {ms*self.roundtrip:.1f} ms')
+                         f' | sent-to-reply {ms*self.roundtrip:.1f} ms')
             print(report)
             self.__init__()
 
@@ -94,25 +96,25 @@ def stream(conn,browser,mode="normal",source=None):
             sp.Popen([sys.executable, "-u", str(Path(__file__).with_name("power.py")),
                       "active", "120", "--wait"])
         menu_allowed = mode == "overlay"
-        last=None
         fps=getattr(source,'fps',DEFAULT_FPS)
         quality=getattr(source,'quality',DEFAULT_QUALITY)
+        depth=getattr(source,'pipeline',2)
         stats=Rates() if getattr(source,'stats',False) else None
         changed_at=time.monotonic()
-        print(f'Target {fps} fps, JPEG quality {quality}. Idle polling up to 8 Hz.')
-        while browser is None or browser.poll() is None:
-            begin=time.monotonic()
-            frame=source.capture() if source is not None else ImageGrab.grab(xdisplay=os.environ['DISPLAY'])
-            captured=time.monotonic()
-            payload=packet(frame,last,quality)
-            encoded=time.monotonic()
-            conn.sendall(payload)
-            last=frame
-            reply=replies.readline(32)
-            acked=time.monotonic()
+        print(f'Target {fps} fps, JPEG quality {quality}, pipeline {depth}. Idle polling up to 8 Hz.')
+        pending=deque()
+
+        def read_reply():
+            # One serial reader timestamps each FIFO response while capture runs.
+            return replies.readline(32),time.monotonic()
+
+        def consume():
+            nonlocal changed_at,menu_allowed
+            future,begin,captured,encoded,size=pending.popleft()
+            reply,acked=future.result()
             if stats:
-                stats.sample(begin,captured,encoded,acked,len(payload))
-            if len(payload)>4 or reply!=b'ok\n':
+                stats.sample(begin,captured,encoded,acked,size)
+            if reply!=b'ok\n':
                 changed_at=acked
             if reply == b'slide-lock\n':
                 if menu_allowed:
@@ -129,9 +131,30 @@ def stream(conn,browser,mode="normal",source=None):
                 if args:
                     menu_allowed=False
                     sp.run(['xdotool',*args],check=True)
-            pause=delay(fps,time.monotonic()-begin,acked-changed_at>1)
-            if pause:
-                time.sleep(pause)
+
+        last=None
+        with ThreadPoolExecutor(max_workers=1) as reader:
+            while browser is None or browser.poll() is None:
+                # No unbounded backlog if the tablet is slower than the target.
+                while pending and (len(pending)>=depth or pending[0][0].done()):
+                    consume()
+                begin=time.monotonic()
+                frame=source.capture() if source is not None else ImageGrab.grab(xdisplay=os.environ['DISPLAY'])
+                captured=time.monotonic()
+                payload=packet(frame,last,quality)
+                encoded=time.monotonic()
+                conn.sendall(payload)
+                pending.append((reader.submit(read_reply),begin,captured,encoded,len(payload)))
+                last=frame
+                if len(payload)>4:
+                    changed_at=encoded
+                idle=encoded-changed_at>1
+                if idle or depth==1:
+                    while pending:
+                        consume()
+                pause=delay(fps,time.monotonic()-begin,idle)
+                if pause:
+                    time.sleep(pause)
 
 def connect(browser,mode="normal",source=None):
     if adb('shell','getprop','ro.product.model')!='KFOT':

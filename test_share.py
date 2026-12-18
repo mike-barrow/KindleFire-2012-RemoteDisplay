@@ -85,3 +85,39 @@ class RateTests(TestCase):
         payload=display.packet(frame,None,95)
         self.assertLessEqual(len(payload)-4,1024*1024)
         self.assertEqual(display.packet(frame,frame),bytes(4))
+
+    def test_fast_mode(self):
+        image=Image.new('RGB',(1920,1200),'white')
+        area=share.Area(0,0,*image.size)
+        fast=share.render(image,area,fast=True)
+        self.assertEqual(fast.size,(768,450))
+        self.assertEqual(Image.open(io.BytesIO(display.packet(fast,None)[4:])).size,fast.size)
+        self.assertEqual(area.touch(display.action(b'tap 512 300\n'))[1:3],['960','600'])
+
+    def test_bounded_pipeline(self):
+        import threading
+        for depth in (1,2):
+            sent=[]
+            release=threading.Event()
+            class Link:
+                def readline(self,n):
+                    if not sent:
+                        return b'PEBBLE1\n'
+                    if not release.wait(1):
+                        raise ValueError('stalled')
+                    return b''
+                def sendall(self,data):
+                    sent.append(data)
+                    if len(sent)==depth:
+                        release.set()
+            link=Link()
+            conn=Mock()
+            from contextlib import nullcontext
+            conn.makefile.return_value=nullcontext(link)
+            conn.sendall=link.sendall
+            source=share.Mirror(share.Area(0,0,1024,600),(1024,600),None,False)
+            source.pipeline=depth
+            with patch('share.grab',return_value=Image.new('RGB',source.size)),patch('display.time.sleep'):
+                with self.assertRaisesRegex(ValueError,'disconnected'):
+                    display.stream(conn,None,source=source)
+            self.assertEqual(len(sent),depth)
