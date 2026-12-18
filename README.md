@@ -1,14 +1,37 @@
 # Pebble Display
 
-USB touchscreen viewer for a headless Ubuntu PC and a 2012 Kindle Fire KFOT running Fire OS 10.5.1. The Linux side creates a 1024×600 virtual X desktop and launches a browser. It does not extend an existing desktop or show the BIOS. Taps click, vertical swipes scroll. The viewer sends no keyboard input.
+Mirror a live X11 session over USB to the 2012 Kindle Fire KFOT running Fire OS 10.5.1. Show the whole desktop, one monitor, or a fixed area. A separate browser-only mode is available on headless machines. Both use the same signed Android viewer. No firmware change or network listener is needed.
 
 ## Install and run
 
 On the ThinkPad, run `./deploy.sh` to copy the committed main branch to `king@king-optiplex3070:~/pebble-display` over SSH and run the installer there. To use a different host pass `user@host`. A dirty remote checkout stops deployment. The script uses Git bundles and needs no hosting service. It may ask to install Git on the target.
 
-Alternatively clone the repo on the target and run `./install.sh --check` to inspect dependencies, then `./install.sh`. Run as a normal user. Ubuntu packages are installed with sudo only if missing. Chrome or Chromium must be present. No Java or Android build tools are needed. The project runs from the checkout. Re-run deploy to update it.
+Alternatively clone the repo on the target and run `./install.sh --check` to inspect dependencies, then `./install.sh`. Run as a normal user. Ubuntu packages are installed with sudo only if missing. Only the optional browser mode requires Chrome or Chromium. No Java or Android build tools are needed. The project runs from the checkout. Re-run deploy to update it.
 
-Connect just the Kindle via a USB data cable, with ADB enabled. After installing new USB rules, unplug and reconnect once. Check `adb devices` if necessary. On the OptiPlex:
+Connect just the Kindle via a USB data cable, with ADB enabled. After installing new USB rules, unplug and reconnect once. Check `adb devices` if necessary. Stop any previous viewer process with Ctrl+C before starting another.
+
+## Share an X11 or X2Go desktop
+
+Run inside a terminal **in the session to share**, on the machine physically connected to the Kindle. The terminal provides the X display number and session authorisation. USB sharing is view-only by default. Examples below opt in to dismissing the Kindle’s swipe lock.
+
+```bash
+./share.sh --show-locked                         # entire desktop
+./share.sh --show-locked --select                # pick a rectangle in a preview
+./share.sh --show-locked --region 1024x600+0+0   # native size, top left
+./share.sh --list                                # monitor names
+./share.sh --monitor eDP-1 --show-locked --touch # replace eDP-1 with your monitor
+./share.sh --check                               # capture test in memory, no USB
+```
+
+In the selector, press Escape to cancel. The preview freezes while you draw. The selected area then updates live. The terminal prints its exact geometry for reuse. Move or minimise any overlapping windows. The region stays in place if you move the application. The picture scales proportionally with black bars. For a crisp QR, use a small crop and add `--no-cursor` to hide the pointer marker.
+
+If the Kindle is plugged into the OptiPlex, open a terminal inside its X2Go desktop and run `cd ~/pebble-display && ./share.sh --show-locked`. If plugged into the ThinkPad instead, run the selector locally and frame the visible X2Go client area. From another shell you can pass e.g. `--display :50` using the actual value of `echo "$DISPLAY"` inside X2Go and that session’s XAUTHORITY. Never disable X access control. The session must stay available. Restart sharing after resizing, reconnecting or rearranging monitors. The script stops if the overall display dimensions change.
+
+With `--touch`, taps move the real desktop pointer and click. Vertical swipes scroll at the centre of the shared area. There is no keyboard forwarding. Leave touch off for unattended display. A viewer can see everything in the selected rectangle, including notifications. Stop with Ctrl+C. This leaves your X session running. A disconnected viewer retries on USB until stopped. This is mirroring, not an extra workspace. Native Wayland is unsupported.
+
+## Optional headless browser
+
+Run `./install.sh --browser` to include Xvfb, Openbox and the QR test dependencies. On the OptiPlex run
 
 ```bash
 cd ~/pebble-display

@@ -1,4 +1,4 @@
-"""Run inside the private Xvfb session launched by start.sh."""
+"""Common USB transport and optional private Xvfb browser session."""
 import io, os, re, secrets, socket, struct, subprocess as sp, sys, tempfile, time
 from pathlib import Path
 from PIL import ImageGrab, ImageChops
@@ -28,16 +28,32 @@ def packet(frame,last):
     data=output.getvalue()
     return struct.pack('!I',len(data))+data
 
-def stream(conn,browser,mode="normal"):
+def prepare_viewer():
+    base=Path(__file__).resolve().parent
+    sp.run(['sha256sum','-c','Pebble.apk.sha256'],cwd=base,check=True)
+    if adb('shell','getprop','ro.product.model')!='KFOT':
+        raise SystemExit('Connect one KFOT via USB and enable ADB.')
+    installed=adb('shell','dumpsys','package','local.pebble.display')
+    if not re.search(r'\bversionCode=5\b',installed):
+        sp.run(['adb','-d','install','--no-streaming','-r',str(base/'Pebble.apk')],check=True)
+
+
+def stream(conn,browser,mode="normal",source=None):
     conn.settimeout(6)
     with conn.makefile('rb') as replies:
         if replies.readline(32)!=b'PEBBLE1\n':
             raise ValueError('Viewer did not answer')
-        print('Kindle connected. Tap to click, swipe vertically to scroll. Ctrl+C stops the desktop.')
+        if source is None:
+            print('Kindle connected. Tap to click, swipe vertically to scroll. Ctrl+C stops the desktop.')
+        else:
+            print('Kindle connected. Ctrl+C stops sharing.')
+        if source is None and os.environ.pop("PEBBLE_POWER_TEST", "") == "1":
+            sp.Popen([sys.executable, "-u", str(Path(__file__).with_name("power.py")),
+                      "active", "120", "--wait"])
         menu_allowed = mode == "overlay"
         last=None
-        while browser.poll() is None:
-            frame=ImageGrab.grab(xdisplay=os.environ['DISPLAY']).convert('RGB')
+        while browser is None or browser.poll() is None:
+            frame=source.capture() if source is not None else ImageGrab.grab(xdisplay=os.environ['DISPLAY']).convert('RGB')
             conn.sendall(packet(frame,last))
             last=frame
             reply=replies.readline(32)
@@ -51,12 +67,14 @@ def stream(conn,browser,mode="normal"):
                         print('Menu key failed. Swipe the Kindle manually.')
             else:
                 args=action(reply)
+                if source is not None:
+                    args=source.inputs(args)
                 if args:
                     menu_allowed=False
                     sp.run(['xdotool',*args],check=True)
             time.sleep(.16)
 
-def connect(browser,mode="normal"):
+def connect(browser,mode="normal",source=None):
     if adb('shell','getprop','ro.product.model')!='KFOT':
         raise ValueError('Expected a KFOT')
     name='pebble'+secrets.token_hex(16)
@@ -72,7 +90,7 @@ def connect(browser,mode="normal"):
             time.sleep(1.5)
             with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
                 conn.connect(path)
-                stream(conn,browser,mode)
+                stream(conn,browser,mode,source)
         finally:
             try: adb('forward','--remove',host,timeout=3)
             except sp.SubprocessError: pass

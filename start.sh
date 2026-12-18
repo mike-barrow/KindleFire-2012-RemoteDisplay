@@ -4,7 +4,7 @@ umask 077
 cd "$(dirname "$0")"
 if [[ $EUID == 0 ]]; then echo 'Run as your normal desktop user.'; exit 1; fi
 if [[ ${1:-} == --setup ]]; then
-    ./install.sh
+    ./install.sh --browser
     shift
 elif [[ ${1:-} == --build ]]; then
     if [[ ! -x /usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)/bin/javac ]] ||
@@ -48,15 +48,7 @@ fi
 url=${1:-}
 [[ -z $url || $url == https://* ]] || { echo 'Use an HTTPS address, or omit for the test page.'; exit 1; }
 if [[ ! -f Pebble.apk ]]; then echo 'Copy the signed Pebble.apk from the ThinkPad, or run bash start.sh --build.'; exit 1; fi
-sha256sum -c Pebble.apk.sha256
 browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser) || { echo 'Install Chrome or Chromium first.'; exit 1; }
-if [[ $(adb -d shell getprop ro.product.model | tr -d '\r') != KFOT ]]; then
-    echo 'Connect the KFOT over USB with ADB enabled, then rerun bash start.sh.'; exit 1
-fi
-# Stock ICS uses the legacy APK transfer protocol.
-installed=$(adb -d shell dumpsys package local.pebble.display | tr -d '\r' | awk '/versionCode=/{print $1;exit}')
-if [[ $installed != versionCode=5 ]]; then
-    adb -d install --no-streaming -r Pebble.apk
-fi
+python3 -c 'import display; display.prepare_viewer()'
 unset WAYLAND_DISPLAY SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS
 exec xvfb-run -a -s '-screen 0 1024x600x24 -nolisten tcp -noreset' python3 -u display.py "$browser" "$url" "$mode"

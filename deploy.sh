@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 host=${1:-king@king-optiplex3070}
 [[ $host =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$ ]] || exit 2
 git diff --quiet HEAD -- || { echo 'Commit local changes before deployment.'; exit 1; }
-ssh -t "$host" 'set -e; head -n 4 /etc/os-release; cat /sys/class/dmi/id/product_name; uname -m; command -v git || sudo apt-get install --no-install-recommends git; command -v google-chrome || command -v chromium || command -v chromium-browser || echo "Browser required"'
+ssh -t "$host" 'set -e; head -n 4 /etc/os-release; cat /sys/class/dmi/id/product_name; uname -m; command -v git || sudo apt-get install --no-install-recommends git'
 git bundle create - main | ssh "$host" 'set -eu
 umask 077
 bundle=$(mktemp)
